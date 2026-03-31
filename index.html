@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D贪吃蛇游戏</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-family: Arial, sans-serif;
+            font-size: 16px;
+            pointer-events: none;
+        }
+        #skills {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+            pointer-events: auto;
+        }
+        .skill-button {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background-color: rgba(255, 255, 255, 0.2);
+            border: 2px solid white;
+            color: white;
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .skill-button:hover {
+            background-color: rgba(255, 255, 255, 0.3);
+        }
+        .skill-button:active {
+            background-color: rgba(255, 255, 255, 0.4);
+        }
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-family: Arial, sans-serif;
+            font-size: 32px;
+            text-align: center;
+            pointer-events: auto;
+            display: none;
+        }
+        #restart-button {
+            margin-top: 20px;
+            padding: 10px 20px;
+            background-color: rgba(255, 255, 255, 0.2);
+            border: 2px solid white;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 5px;
+        }
+        #restart-button:hover {
+            background-color: rgba(255, 255, 255, 0.3);
+        }
+        #screen-effects {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        .blood-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 0, 0, 0);
+            transition: background-color 0.3s ease;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="ui">
+            <div id="hud">
+                <div>分数: <span id="score">0</span></div>
+                <div>长度: <span id="length">1</span></div>
+                <div>时间: <span id="time">0</span>s</div>
+            </div>
+            <div id="skills">
+                <button class="skill-button" id="skill1">技能1</button>
+                <button class="skill-button" id="skill2">技能2</button>
+                <button class="skill-button" id="item1">道具1</button>
+            </div>
+            <div id="game-over">
+                <div>游戏结束</div>
+                <div>最终分数: <span id="final-score">0</span></div>
+                <button id="restart-button">重新开始</button>
+            </div>
+        </div>
+        <div id="screen-effects">
+            <div class="blood-screen" id="blood-screen"></div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script>
+        // 游戏变量
+        let scene, camera, renderer, controls;
+        let snake = [];
+        let food;
+        let direction = { x: 1, y: 0, z: 0 };
+        let nextDirection = { x: 1, y: 0, z: 0 };
+        let score = 0;
+        let gameSpeed = 10;
+        let lastTime = 0;
+        let gameOver = false;
+        let gameStarted = false;
+        let startTime = 0;
+        let elapsedTime = 0;
+        let shakeTime = 0;
+        let shakeIntensity = 0;
+        
+        // 游戏配置
+        const gridSize = 20;
+        const cellSize = 1;
+        
+        // 初始化游戏
+        function init() {
+            // 创建场景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x222222);
+            
+            // 创建相机
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(gridSize, gridSize, gridSize);
+            
+            // 创建渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.getElementById('game-container').appendChild(renderer.domElement);
+            
+            // 添加轨道控制器
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            
+            // 添加灯光
+            const ambientLight = new THREE.AmbientLight(0x404040);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+            directionalLight.position.set(1, 1, 1);
+            scene.add(directionalLight);
+            
+            // 初始化贪吃蛇
+            initSnake();
+            
+            // 生成食物
+            generateFood();
+            
+            // 添加事件监听器
+            document.addEventListener('keydown', handleKeyDown);
+            window.addEventListener('resize', handleResize);
+            
+            // 技能和道具按钮事件
+            document.getElementById('skill1').addEventListener('click', useSkill1);
+            document.getElementById('skill2').addEventListener('click', useSkill2);
+            document.getElementById('item1').addEventListener('click', useItem1);
+            
+            // 重新开始按钮事件
+            document.getElementById('restart-button').addEventListener('click', restartGame);
+            
+            // 开始游戏
+            startGame();
+        }
+        
+        // 初始化贪吃蛇
+        function initSnake() {
+            snake = [];
+            const startX = Math.floor(gridSize / 2);
+            const startY = Math.floor(gridSize / 2);
+            const startZ = Math.floor(gridSize / 2);
+            
+            // 创建蛇头
+            const headGeometry = new THREE.BoxGeometry(cellSize, cellSize, cellSize);
+            const headMaterial = new THREE.MeshLambertMaterial({ color: 0x00ff00 });
+            const head = new THREE.Mesh(headGeometry, headMaterial);
+            head.position.set(startX, startY, startZ);
+            scene.add(head);
+            snake.push(head);
+        }
+        
+        // 生成食物
+        function generateFood() {
+            // 随机位置
+            let x, y, z;
+            let validPosition = false;
+            
+            while (!validPosition) {
+                x = Math.floor(Math.random() * gridSize);
+                y = Math.floor(Math.random() * gridSize);
+                z = Math.floor(Math.random() * gridSize);
+                
+                // 检查是否与蛇身重叠
+                validPosition = true;
+                for (let segment of snake) {
+                    if (segment.position.x === x && segment.position.y === y && segment.position.z === z) {
+                        validPosition = false;
+                        break;
+                    }
+                }
+            }
+            
+            // 创建食物
+            if (food) {
+                scene.remove(food);
+            }
+            
+            const foodGeometry = new THREE.SphereGeometry(cellSize / 2, 8, 8);
+            const foodMaterial = new THREE.MeshLambertMaterial({ color: 0xff0000 });
+            food = new THREE.Mesh(foodGeometry, foodMaterial);
+            food.position.set(x, y, z);
+            scene.add(food);
+        }
+        
+        // 处理键盘输入
+        function handleKeyDown(event) {
+            switch (event.keyCode) {
+                case 37: // 左
+                    if (direction.x !== 1) nextDirection = { x: -1, y: 0, z: 0 };
+                    break;
+                case 38: // 上
+                    if (direction.y !== -1) nextDirection = { x: 0, y: 1, z: 0 };
+                    break;
+                case 39: // 右
+                    if (direction.x !== -1) nextDirection = { x: 1, y: 0, z: 0 };
+                    break;
+                case 40: // 下
+                    if (direction.y !== 1) nextDirection = { x: 0, y: -1, z: 0 };
+                    break;
+                case 87: // W
+                    if (direction.z !== -1) nextDirection = { x: 0, y: 0, z: 1 };
+                    break;
+                case 83: // S
+                    if (direction.z !== 1) nextDirection = { x: 0, y: 0, z: -1 };
+                    break;
+            }
+        }
+        
+        // 处理窗口大小变化
+        function handleResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        // 使用技能1
+        function useSkill1() {
+            if (gameOver) return;
+            // 实现技能1效果
+            console.log('使用技能1');
+            // 例如：加速
+            gameSpeed = 20;
+            setTimeout(() => {
+                gameSpeed = 10;
+            }, 3000);
+        }
+        
+        // 使用技能2
+        function useSkill2() {
+            if (gameOver) return;
+            // 实现技能2效果
+            console.log('使用技能2');
+            // 例如：无敌
+            for (let segment of snake) {
+                segment.material.color.set(0xffff00);
+            }
+            setTimeout(() => {
+                snake[0].material.color.set(0x00ff00);
+                for (let i = 1; i < snake.length; i++) {
+                    snake[i].material.color.set(0x00cc00);
+                }
+            }, 3000);
+        }
+        
+        // 使用道具1
+        function useItem1() {
+            if (gameOver) return;
+            // 实现道具1效果
+            console.log('使用道具1');
+            // 例如：生成多个食物
+            for (let i = 0; i < 3; i++) {
+                setTimeout(() => {
+                    if (!gameOver) {
+                        generateFood();
+                    }
+                }, i * 500);
+            }
+        }
+        
+        // 开始游戏
+        function startGame() {
+            gameStarted = true;
+            startTime = Date.now();
+            animate();
+        }
+        
+        // 重新开始游戏
+        function restartGame() {
+            // 清除蛇身
+            for (let segment of snake) {
+                scene.remove(segment);
+            }
+            
+            // 清除食物
+            if (food) {
+                scene.remove(food);
+            }
+            
+            // 重置游戏状态
+            snake = [];
+            direction = { x: 1, y: 0, z: 0 };
+            nextDirection = { x: 1, y: 0, z: 0 };
+            score = 0;
+            gameSpeed = 10;
+            gameOver = false;
+            gameStarted = false;
+            elapsedTime = 0;
+            
+            // 更新UI
+            document.getElementById('score').textContent = score;
+            document.getElementById('length').textContent = snake.length;
+            document.getElementById('time').textContent = elapsedTime;
+            document.getElementById('game-over').style.display = 'none';
+            
+            // 重新初始化
+            initSnake();
+            generateFood();
+            startGame();
+        }
+        
+        // 游戏主循环
+        function animate(currentTime = 0) {
+            if (!gameStarted) return;
+            
+            requestAnimationFrame(animate);
+            
+            // 控制游戏速度
+            if (currentTime - lastTime < 1000 / gameSpeed) return;
+            lastTime = currentTime;
+            
+            // 更新游戏时间
+            elapsedTime = Math.floor((Date.now() - startTime) / 1000);
+            document.getElementById('time').textContent = elapsedTime;
+            
+            // 处理相机震动
+            if (shakeTime > 0) {
+                shakeTime -= 1 / gameSpeed;
+                if (shakeTime <= 0) {
+                    shakeTime = 0;
+                    shakeIntensity = 0;
+                } else {
+                    // 计算震动偏移
+                    const offsetX = (Math.random() - 0.5) * shakeIntensity;
+                    const offsetY = (Math.random() - 0.5) * shakeIntensity;
+                    const offsetZ = (Math.random() - 0.5) * shakeIntensity;
+                    camera.position.set(
+                        gridSize + offsetX,
+                        gridSize + offsetY,
+                        gridSize + offsetZ
+                    );
+                }
+            }
+            
+            if (!gameOver) {
+                // 更新方向
+                direction = nextDirection;
+                
+                // 移动蛇头
+                const head = snake[0];
+                const newX = head.position.x + direction.x;
+                const newY = head.position.y + direction.y;
+                const newZ = head.position.z + direction.z;
+                
+                // 检查边界碰撞
+                if (newX < 0 || newX >= gridSize || newY < 0 || newY >= gridSize || newZ < 0 || newZ >= gridSize) {
+                    gameOver = true;
+                    showGameOver();
+                    return;
+                }
+                
+                // 检查自身碰撞
+                for (let i = 1; i < snake.length; i++) {
+                    const segment = snake[i];
+                    if (segment.position.x === newX && segment.position.y === newY && segment.position.z === newZ) {
+                        gameOver = true;
+                        showGameOver();
+                        return;
+                    }
+                }
+                
+                // 检查食物碰撞
+                if (head.position.x === food.position.x && head.position.y === food.position.y && head.position.z === food.position.z) {
+                    // 吃到食物，增加分数和长度
+                    score += 10;
+                    document.getElementById('score').textContent = score;
+                    
+                    // 添加新的蛇身 segment
+                    const segmentGeometry = new THREE.BoxGeometry(cellSize, cellSize, cellSize);
+                    const segmentMaterial = new THREE.MeshLambertMaterial({ color: 0x00cc00 });
+                    const newSegment = new THREE.Mesh(segmentGeometry, segmentMaterial);
+                    newSegment.position.set(head.position.x, head.position.y, head.position.z);
+                    scene.add(newSegment);
+                    snake.unshift(newSegment);
+                    
+                    // 生成新食物
+                    generateFood();
+                } else {
+                    // 移动蛇身
+                    for (let i = snake.length - 1; i > 0; i--) {
+                        const segment = snake[i];
+                        const prevSegment = snake[i - 1];
+                        segment.position.set(prevSegment.position.x, prevSegment.position.y, prevSegment.position.z);
+                    }
+                }
+                
+                // 移动蛇头
+                head.position.set(newX, newY, newZ);
+                
+                // 更新蛇身长度显示
+                document.getElementById('length').textContent = snake.length;
+            }
+            
+            // 更新控制器
+            controls.update();
+            
+            // 渲染场景
+            renderer.render(scene, camera);
+        }
+        
+        // 显示游戏结束界面
+        function showGameOver() {
+            document.getElementById('final-score').textContent = score;
+            document.getElementById('game-over').style.display = 'block';
+            // 显示血屏效果
+            showBloodScreen();
+            // 震动相机
+            shakeCamera(0.5);
+        }
+        
+        // 显示血屏效果
+        function showBloodScreen() {
+            const bloodScreen = document.getElementById('blood-screen');
+            bloodScreen.style.backgroundColor = 'rgba(255, 0, 0, 0.5)';
+            setTimeout(() => {
+                bloodScreen.style.backgroundColor = 'rgba(255, 0, 0, 0)';
+            }, 1000);
+        }
+        
+        // 震动相机
+        function shakeCamera(intensity) {
+            shakeTime = 0.5; // 震动持续时间（秒）
+            shakeIntensity = intensity; // 震动强度
+        }
+        
+        // 初始化游戏
+        window.onload = init;
+    </script>
+</body>
+</html>
